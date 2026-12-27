@@ -73,14 +73,20 @@ docker compose exec api python manage.py createsuperuser
 
 As tabelas são criadas automaticamente.
 
-### 3. Gere o refresh token do bot
+### 3. Crie a conta do bot e gere o refresh token
 
-Troque o usuário e a senha pelos que você criou:
+Use uma conta exclusiva para o bot, com o mínimo de permissões. Assim, se o token vazar, ele não dá acesso de administrador.
+
+1. Entre em `http://IP_DO_SERVIDOR:8000/admin/` com o superusuário e, em **Usuários**, adicione um usuário, como `bot`, com uma senha forte.
+2. Na tela seguinte, deixe **Membro da equipe** e **Status de superusuário** desmarcados.
+3. Em **Permissões do usuário**, digite `transactions` no filtro, escolha as 12 permissões listadas (de categoria, descrição e lançamento) e salve.
+
+Depois, gere o token com o usuário e a senha **do bot**:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/token/ \
   -H "Content-Type: application/json" \
-  -d '{"username": "SEU_USUARIO", "password": "SUA_SENHA"}'
+  -d '{"username": "USUARIO_DO_BOT", "password": "SENHA_DO_BOT"}'
 ```
 
 Copie o valor de `refresh` para `REFRESH` no `.env`. Ele vale por 1 ano; depois disso, gere outro. Para revogá-lo antes, adicione-o à lista negra de tokens no admin (`/admin/`). Trocar a `SECRET_KEY` invalida todos os tokens.
@@ -135,7 +141,7 @@ python manage.py runserver
 
 ### Bot
 
-Gere o refresh token como no passo 3 da instalação com Docker e, em outro terminal:
+Crie a conta do bot e gere o refresh token como no passo 3 da instalação com Docker e, em outro terminal:
 
 ```bash
 cd bot
