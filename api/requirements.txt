@@ -1,13 +1,16 @@
 asgiref==3.8.1
 cachetools==6.0.0
-Django==5.2.20
 django-rql==4.4.1
+Django==5.2.20
 djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
 flake8==7.2.0
+gunicorn==27.0.1
 lark-parser==0.11.0
 lib-rql==2.0.2
 mccabe==0.7.0
+psycopg-binary==3.3.11
+psycopg==3.3.11
 pycodestyle==2.13.0
 pyflakes==3.3.2
 PyJWT==2.15.1
@@ -15,3 +18,4 @@ python-dateutil==2.9.0.post0
 python-dotenv==1.2.5
 six==1.17.0
 sqlparse==0.6.1
+whitenoise==6.12.0

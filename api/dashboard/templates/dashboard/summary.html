@@ -1,0 +1,40 @@
+{% load l10n static %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Despesas da casa</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'dashboard/summary.css' %}">
+  <script src="{% static 'dashboard/theme.js' %}"></script>
+  <script src="{% static 'dashboard/summary.js' %}" defer></script>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Despesas da casa</h1>
+    <button class="quiet" id="theme" type="button" hidden>Tema escuro</button>
+    <form method="post" action="{% url 'admin:logout' %}">
+      {% csrf_token %}
+      <button class="quiet" type="submit">Sair</button>
+    </form>
+  </header>
+
+  {% include 'dashboard/_filters.html' %}
+
+  <main id="summary">
+    <p class="notice" id="failure" role="alert" hidden>Não foi possível atualizar o resumo. Verifique a conexão e tente novamente.</p>
+    {% for message in form.messages %}<p class="notice" role="alert">{{ message }}</p>{% endfor %}
+    {% include 'dashboard/_headline.html' %}
+    {% include 'dashboard/_evolution.html' with evolution=summary.evolution %}
+    <div class="pair">
+      {% include 'dashboard/_split.html' %}
+      {% include 'dashboard/_changes.html' %}
+    </div>
+    {% include 'dashboard/_latest.html' %}
+  </main>
+</div>
+<div class="tip" id="tip" role="status"><b></b><span></span></div>
+</body>
+</html>

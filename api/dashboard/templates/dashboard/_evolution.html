@@ -1,0 +1,36 @@
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h2>Evolução dos gastos</h2>
+      <p class="sub">Total por {{ evolution.grain.unit }}{% if form.selected_category %} em {{ form.selected_category.name }}{% endif %}</p>
+    </div>
+    <button class="quiet" id="as-table" type="button" aria-pressed="false" hidden>Ver tabela</button>
+  </div>
+  <div id="chart">
+    <div class="plot" id="plot" tabindex="0" role="group" aria-label="Gráfico de colunas. Use as setas para percorrer os valores.">
+      <div>
+        {% for tick in evolution.ticks %}<div class="tick" style="--b:{{ tick.position }}"><span>{{ tick.amount|floatformat:'-2g' }}</span></div>{% endfor %}
+      </div>
+      {% with count=evolution.columns|length %}
+        <div class="columns tone-{{ summary.color|default_if_none:'none' }}{% if count > 16 %} many{% endif %}" id="columns">
+          {% for column in evolution.columns %}
+            <div class="slot" data-key="column-{{ count }}-{{ forloop.counter0 }}" style="--i:{{ forloop.counter0 }};--h:{{ column.height }}" data-tip-value="R$ {{ column.amount|floatformat:'2g' }}" data-tip-label="{{ column.label }}">
+              <i></i><em class="{% if column.on_wide %}wide{% endif %}{% if column.on_narrow %} narrow{% endif %}">{{ column.tick }}</em>
+            </div>
+          {% endfor %}
+        </div>
+      {% endwith %}
+      <div class="mean" data-key="mean" style="--b:{{ evolution.mean_position }}"><span>Média por {{ evolution.grain.unit }}: R$ {{ evolution.mean|floatformat:'2g' }}</span></div>
+    </div>
+    <div class="under"></div>
+  </div>
+  <div class="scroll" id="chart-table" hidden>
+    <table>
+      <thead><tr><th scope="col">{{ evolution.grain.unit|capfirst }}</th><th scope="col">Total</th></tr></thead>
+      <tbody>
+        {% for column in evolution.columns %}<tr><td>{{ column.label|capfirst }}</td><td>R$ {{ column.amount|floatformat:'2g' }}</td></tr>{% endfor %}
+        <tr><td>Média</td><td>R$ {{ evolution.mean|floatformat:'2g' }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>

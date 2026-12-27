@@ -16,11 +16,15 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from django.views.generic import RedirectView
 from rest_framework_simplejwt import views as jwt_views
 
 from core.throttling import LoginRateThrottle, throttled_admin_login
 
 urlpatterns = [
+    path('', RedirectView.as_view(pattern_name='expense_summary')),
+    path('resumo/', include('dashboard.urls')),
+
     path('admin/login/', throttled_admin_login),
     path('admin/', admin.site.urls),
 

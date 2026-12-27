@@ -1,0 +1,22 @@
+<form class="filters" id="filters" action="{% url 'expense_summary' %}" aria-label="Filtros">
+  <fieldset class="periods" aria-label="Período">
+    <div class="thumb"></div>
+    {% for value, label in form.fields.period.choices %}
+      <label>
+        <input type="radio" name="period" id="period-{{ value }}" value="{{ value }}"{% if value == form.selected_period %} checked{% endif %}>
+        <span>{{ label }}</span>
+      </label>
+    {% endfor %}
+  </fieldset>
+  <div class="dates">
+    {% with limits=form.date_limits %}
+      <input class="field" type="date" name="start" id="start" aria-label="Data inicial" min="{{ limits.0 }}" max="{{ limits.1 }}" value="{{ summary.period.start|date:'Y-m-d' }}" required>
+      a
+      <input class="field" type="date" name="end" id="end" aria-label="Data final" min="{{ limits.0 }}" max="{{ limits.1 }}" value="{{ summary.period.end|date:'Y-m-d' }}" required>
+    {% endwith %}
+  </div>
+  {{ form.category }}
+  {{ form.description }}
+  <noscript><button class="field" type="submit">Aplicar</button></noscript>
+  {% if form.is_filtered %}<a class="quiet" href="{% url 'expense_summary' %}" data-filter>Limpar filtros</a>{% endif %}
+</form>

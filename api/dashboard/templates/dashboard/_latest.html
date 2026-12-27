@@ -1,0 +1,30 @@
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h2>Lançamentos</h2>
+      {% if latest %}<p class="sub">{{ latest|length }} de {{ summary.count }}, do mais recente ao mais antigo</p>{% endif %}
+    </div>
+  </div>
+  {% if latest %}
+    <div class="scroll">
+      <table>
+        <thead><tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col">Valor</th></tr></thead>
+        <tbody>
+          {% for expense, color in latest %}
+            <tr data-key="expense-{{ expense.id }}">
+              <td>{{ expense.date|date:'d/m/Y' }}</td>
+              <td>
+                {{ expense.description.name }}{% if expense.obs %} <span class="sub">{{ expense.obs }}</span>{% endif %}
+                <small><i class="dot tone-{{ color }}"></i>{{ expense.category.name }}{% if expense.recurrence_id %} · recorrente{% endif %}</small>
+              </td>
+              <td>R$ {{ expense.amount|floatformat:'2g' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if latest|length < summary.count %}<a class="quiet more" id="more" href="{% querystring shown=next_shown %}" data-filter>Mostrar mais</a>{% endif %}
+  {% else %}
+    <p class="empty">Nenhum lançamento com estes filtros.</p>
+  {% endif %}
+</section>

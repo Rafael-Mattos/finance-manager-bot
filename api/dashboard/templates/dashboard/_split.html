@@ -1,0 +1,24 @@
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h2>{% if form.selected_category %}{{ form.selected_category.name }}{% else %}Por categoria{% endif %}</h2>
+      <p class="sub">{% if form.selected_category %}Gastos por descrição{% else %}Toque em uma categoria para ver os detalhes{% endif %}</p>
+    </div>
+    {% if form.selected_category %}<a class="quiet" href="{% querystring category=None description=None shown=None %}" data-filter>Voltar</a>{% endif %}
+  </div>
+  <div class="rows">
+    {% for item in summary.split %}
+      {% if form.selected_category %}
+        <div class="row tone-{{ item.color }}" data-key="split-description-{{ item.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="{{ item.share }}% do total" data-tip-label="{{ item.name }}">
+          <span class="name">{{ item.name }}</span><span class="value">R$ {{ item.amount|floatformat:'2g' }}</span><span class="track"><i></i></span>
+        </div>
+      {% else %}
+        <a class="row tone-{{ item.color }}" data-key="split-category-{{ item.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="{{ item.share }}% do total" data-tip-label="{{ item.name }}" href="{% querystring category=item.id description=None shown=None %}" data-filter>
+          <span class="name">{{ item.name }}</span><span class="value">R$ {{ item.amount|floatformat:'2g' }}</span><span class="track"><i></i></span>
+        </a>
+      {% endif %}
+    {% empty %}
+      <p class="empty">Nenhum gasto com estes filtros.</p>
+    {% endfor %}
+  </div>
+</section>

@@ -1,6 +1,10 @@
 # finance-manager-bot
 
-Controle financeiro doméstico pelo Telegram. Os moradores da casa enviam um valor ao bot, escolhem a descrição e o lançamento é gravado em uma API própria.
+Controle financeiro doméstico pelo Telegram. Os moradores da casa enviam um valor ao bot, escolhem a descrição e o lançamento é gravado em uma API própria. Um resumo no navegador mostra para onde o dinheiro foi.
+
+![Resumo das despesas do mês, com evolução diária, gastos por categoria e comparação com o mês anterior](docs/images/resumo.png)
+
+*Imagens com dados fictícios.*
 
 ## Funcionalidades
 
@@ -9,29 +13,103 @@ Controle financeiro doméstico pelo Telegram. Os moradores da casa enviam um val
 - Consulta de lançamentos por mês, para editar ou excluir.
 - Exclusão de uma parcela e de todas as seguintes.
 - Cadastro de categorias (receita ou despesa) e de descrições.
-- Acesso restrito aos usuários do Telegram autorizados.
+- Resumo das despesas no navegador, com gráficos e filtros.
+- Acesso restrito: usuários autorizados no Telegram e login no navegador.
 
 ## Arquitetura
 
 ```
-Telegram  <-->  bot/ (pyTelegramBotAPI)  <-->  api/ (Django REST Framework)  <-->  SQLite
+Telegram   <-->  bot/ (pyTelegramBotAPI)  <-->  api/ (Django REST Framework)  <-->  PostgreSQL
+Navegador  <-->  api/dashboard (Django templates)  <--------------------------------^
 ```
 
 | Pasta | Conteúdo |
 |---|---|
 | `api/core` | Configurações, rotas e limite de tentativas de login |
 | `api/transactions` | Categorias, descrições e lançamentos |
+| `api/dashboard` | Resumo das despesas: filtros, cálculos, templates e gráficos |
 | `bot/finance_manager_bot.py` | Inicialização do bot e encaminhamento das mensagens |
 | `bot/flows` | Operações do bot: cadastros, novo lançamento, edição e exclusão |
 | `bot/api_requests.py` | Comunicação com a API |
+| `docker-compose.yml` | Ambiente completo: PostgreSQL, API e bot |
 
 O bot busca as mensagens no Telegram (*polling*), então só precisa de acesso de saída à internet: não é necessário abrir portas no roteador. Todos os usuários autorizados compartilham os mesmos lançamentos, pois o bot usa uma única conta da API.
 
-## Instalação
+## Instalação com Docker
 
-Requer Python 3.12 ou superior. Os comandos abaixo são para Linux.
+Requer [Docker](https://docs.docker.com/engine/install/) com o plugin Compose. O `docker-compose.yml` cria o PostgreSQL, a API e o bot, já conectados entre si.
 
-### 1. API
+### 1. Configure o ambiente
+
+Na raiz do projeto:
+
+```bash
+cp .env.example .env
+```
+
+Preencha `SECRET_KEY` e `POSTGRES_PASSWORD` com valores diferentes, gerados por este comando:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"
+```
+
+| Variável | Descrição |
+|---|---|
+| `SECRET_KEY` | Chave secreta do Django (obrigatória) |
+| `ALLOWED_HOSTS` | IP ou nome do servidor na rede, como `192.168.0.10`. Aceita vários, separados por vírgula |
+| `API_PORT` | Porta da API e do resumo no servidor. O padrão é `8000` |
+| `POSTGRES_DB`, `POSTGRES_USER` | Nome e usuário do banco |
+| `POSTGRES_PASSWORD` | Senha do banco (obrigatória). Só é aplicada na criação do banco |
+| `REFRESH` | Refresh token do bot, obtido no passo 3 |
+| `TELEGRAMTOKEN` | Token fornecido pelo [@BotFather](https://t.me/BotFather) |
+| `ALLOWED_USERS` | IDs numéricos dos usuários do Telegram autorizados, separados por vírgula |
+
+### 2. Inicie o banco e a API
+
+```bash
+docker compose up -d --build db api
+docker compose exec api python manage.py createsuperuser
+```
+
+As tabelas são criadas automaticamente.
+
+### 3. Gere o refresh token do bot
+
+Troque o usuário e a senha pelos que você criou:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"username": "SEU_USUARIO", "password": "SUA_SENHA"}'
+```
+
+Copie o valor de `refresh` para `REFRESH` no `.env`. Ele vale por 1 ano; depois disso, gere outro. Para revogá-lo antes, adicione-o à lista negra de tokens no admin (`/admin/`). Trocar a `SECRET_KEY` invalida todos os tokens.
+
+### 4. Inicie o bot
+
+Com `REFRESH`, `TELEGRAMTOKEN` e `ALLOWED_USERS` preenchidos:
+
+```bash
+docker compose up -d --build
+```
+
+O ID de quem tentar usar o bot sem autorização aparece em `docker compose logs bot`, o que ajuda a preencher `ALLOWED_USERS`.
+
+### Comandos úteis
+
+| Comando | O que faz |
+|---|---|
+| `docker compose logs -f` | Acompanha os registros |
+| `docker compose down` | Para tudo e mantém os dados |
+| `docker compose exec db sh -c 'pg_dump -U $POSTGRES_USER $POSTGRES_DB' > backup.sql` | Faz um backup do banco |
+
+Os dados ficam no volume `postgres_data`. O comando `docker compose down -v` apaga esse volume e **todos os lançamentos**.
+
+## Instalação sem Docker
+
+Requer Python 3.12 ou superior e um servidor PostgreSQL com o banco e o usuário já criados. Os comandos abaixo são para Linux.
+
+### API
 
 ```bash
 cd api
@@ -41,19 +119,13 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Gere uma chave e preencha o `.env`:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(50))"
-```
+Preencha o `api/.env`. Além das variáveis descritas acima, ele tem:
 
 | Variável | Descrição |
 |---|---|
-| `SECRET_KEY` | Chave secreta do Django. A API não inicia sem ela |
 | `DEBUG` | `True` somente em desenvolvimento. O padrão é `False` |
-| `ALLOWED_HOSTS` | IPs ou nomes pelos quais a API é acessada, separados por vírgula |
-
-Crie o banco e o usuário e inicie a API:
+| `DATABASE_ENGINE` | `postgresql` (padrão) ou `sqlite`, para desenvolver sem instalar um banco |
+| `POSTGRES_HOST`, `POSTGRES_PORT` | Endereço do PostgreSQL. O padrão é `localhost` e `5432` |
 
 ```bash
 python manage.py migrate
@@ -61,21 +133,9 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-### 2. Refresh token do bot
+### Bot
 
-Com a API rodando, troque o usuário e a senha pelos que você criou:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/token/ \
-  -H "Content-Type: application/json" \
-  -d '{"username": "SEU_USUARIO", "password": "SUA_SENHA"}'
-```
-
-Guarde o valor de `refresh`. Ele vale por 1 ano; depois disso, gere outro. Para revogá-lo antes, adicione-o a *Blacklisted tokens* no admin (`/admin/`). Trocar a `SECRET_KEY` invalida todos os tokens.
-
-### 3. Bot
-
-Crie um bot com o [@BotFather](https://t.me/BotFather) e, em outro terminal:
+Gere o refresh token como no passo 3 da instalação com Docker e, em outro terminal:
 
 ```bash
 cd bot
@@ -83,28 +143,35 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-```
-
-| Variável | Descrição |
-|---|---|
-| `REFRESH` | Refresh token obtido no passo anterior |
-| `DOMAIN` | Endereço da API, como `http://127.0.0.1:8000` |
-| `TELEGRAMTOKEN` | Token fornecido pelo BotFather |
-| `ALLOWED_USERS` | IDs numéricos dos usuários do Telegram autorizados, separados por vírgula |
-
-```bash
 python finance_manager_bot.py
 ```
 
-O ID de quem tentar usar o bot sem autorização aparece no log, o que ajuda a preencher `ALLOWED_USERS`.
+No `bot/.env`, `DOMAIN` é o endereço da API, como `http://127.0.0.1:8000`.
 
 ## Uso
+
+### Bot
 
 1. Envie `/menu` (ou qualquer texto) para abrir as opções e crie uma categoria e uma descrição.
 2. Envie um valor, como `50` ou `1.234,56`, para iniciar um lançamento.
 3. Escolha a descrição, adicione data, observação ou repetições, se quiser, e toque em **Gravar**.
 
 Enviar um comando, como `/menu`, abandona a pergunta que estiver pendente.
+
+### Resumo das despesas
+
+Acesse `http://IP_DO_SERVIDOR:8000/` e entre com o usuário do admin. Outros usuários precisam ter acesso ao admin (membro da equipe) e a permissão de visualizar lançamentos.
+
+- **Filtros:** período (este mês, mês passado, 3 meses, 12 meses ou datas à escolha), categoria e descrição.
+- **Evolução dos gastos:** colunas por dia, semana, mês ou ano, conforme o período, com opção de ver em tabela.
+- **Por categoria:** toque em uma categoria para ver os gastos por descrição.
+- **O que mudou:** diferença em relação ao período anterior equivalente.
+
+O resumo considera só as despesas, de todos os usuários da casa. Nos períodos prontos, as parcelas futuras não entram; para vê-las, use **Outro** e escolha as datas.
+
+![Gastos com alimentação nos últimos 12 meses, no tema escuro](docs/images/resumo-categoria.png)
+
+<img src="docs/images/resumo-celular.png" alt="Resumo dos últimos 3 meses na tela do celular" width="320">
 
 ## Endpoints
 
@@ -125,18 +192,20 @@ Excluir uma categoria ou descrição em uso retorna `409 Conflict`.
 
 ## Testes
 
-Com o ambiente virtual de cada parte ativado:
+Com o ambiente virtual de cada parte ativado e, na API, a `SECRET_KEY` definida no `.env`:
 
 ```bash
-cd api && python manage.py test
+cd api && DATABASE_ENGINE=sqlite python manage.py test
 cd bot && python -m unittest
 ```
 
+Sem `DATABASE_ENGINE=sqlite`, os testes da API usam o PostgreSQL configurado, em um banco temporário. Nesse caso, o usuário precisa de permissão para criar bancos.
+
 ## Segurança
 
-O projeto foi pensado para uma rede doméstica, com acesso por HTTP. Antes de expor a API à internet, coloque-a atrás de um proxy com HTTPS e de um servidor de aplicação, pois o `runserver` é destinado ao desenvolvimento. Se usar proxy, ajuste `NUM_PROXIES` em `api/core/settings.py` para que o limite de login identifique o IP correto.
+O projeto foi pensado para uma rede doméstica, com acesso por HTTP. Antes de expor a API à internet, coloque-a atrás de um proxy com HTTPS e ajuste `NUM_PROXIES` em `api/core/settings.py`, para que o limite de tentativas de login identifique o IP correto.
 
-Com `DEBUG=False`, o Django não serve os arquivos estáticos: o admin funciona, mas sem estilo, a menos que o servidor web os forneça.
+No Docker, o PostgreSQL não fica acessível pela rede: só a API se conecta a ele.
 
 ## Licença
 

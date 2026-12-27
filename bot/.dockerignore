@@ -1,0 +1,8 @@
+.env
+.env.example
+.flake8
+Dockerfile
+.dockerignore
+venv/
+**/__pycache__/
+tests/

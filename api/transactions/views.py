@@ -1,15 +1,14 @@
-from datetime import datetime, time
 import uuid
 
 from dateutil.relativedelta import relativedelta
 from dj_rql.drf import RQLFilterBackend
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from transactions.dates import start_of_day
 from transactions.filters import (
     CategoryFilterClass,
     DescriptionFilterClass,
@@ -34,10 +33,6 @@ from transactions.serializers import (
 )
 
 TOP_DESCRIPTIONS_LIMIT = 10
-
-
-def start_of_day(date):
-    return timezone.make_aware(datetime.combine(date, time.min))
 
 
 class CategoryModelViewSet(ProtectedDestroyMixin, viewsets.ModelViewSet):
