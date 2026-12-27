@@ -37,6 +37,7 @@ class Description(models.Model):
     class Meta:
         ordering = ['category', 'name']
         verbose_name = 'Descrição'
+        verbose_name_plural = 'Descrições'
 
     def __str__(self):
         return self.name
