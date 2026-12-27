@@ -22,7 +22,7 @@ from rest_framework_simplejwt import views as jwt_views
 from core.throttling import LoginRateThrottle, throttled_admin_login
 
 urlpatterns = [
-    path('', RedirectView.as_view(pattern_name='expense_summary')),
+    path('', RedirectView.as_view(pattern_name='finance_summary')),
     path('resumo/', include('dashboard.urls')),
 
     path('admin/login/', throttled_admin_login),

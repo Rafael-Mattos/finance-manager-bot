@@ -1,20 +1,21 @@
+{% load money %}
 <section class="card">
   <div class="card-head">
     <div>
       <h2>O que mudou</h2>
-      <p class="sub">Em comparação com o gasto {{ summary.period.comparison }}</p>
+      <p class="sub">Em comparação com o valor {{ summary.period.comparison }}</p>
     </div>
   </div>
   <div id="changes">
     {% for item in summary.changes %}
-      <div class="change" data-key="change-{% if form.selected_category %}description{% else %}category{% endif %}-{{ item.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="R$ {{ item.before|floatformat:'2g' }} → R$ {{ item.now|floatformat:'2g' }}" data-tip-label="{{ item.name }}">
+      <div class="change" data-key="change-{{ summary.group_by }}-{{ item.type }}-{{ item.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="{{ item.before|money }} → {{ item.now|money }}" data-tip-label="{{ item.name }}">
         <span>{{ item.name }}</span>
-        <div class="axis">{% if item.difference %}<i class="{% if item.difference > 0 %}up{% else %}down{% endif %}"></i>{% endif %}</div>
-        <span class="value">{% if item.difference > 0 %}+{{ item.distance|floatformat:'2g' }}{% elif item.difference < 0 %}−{{ item.distance|floatformat:'2g' }}{% else %}Igual{% endif %}</span>
+        <div class="axis">{% if item.difference %}<i class="{% if item.difference > 0 %}up{% else %}down{% endif %} {% if item.is_good %}good{% else %}bad{% endif %}"></i>{% endif %}</div>
+        <span class="value">{% if item.difference %}{{ item.difference|signed_number }}{% else %}Igual{% endif %}</span>
       </div>
     {% empty %}
       <p class="empty">Nada para comparar com estes filtros.</p>
     {% endfor %}
   </div>
-  <div class="legend"><span class="less">Gastou menos</span><span class="greater">Gastou mais</span></div>
+  <div class="legend"><span class="good">{{ summary.mode.good_label }}</span><span class="bad">{{ summary.mode.bad_label }}</span></div>
 </section>

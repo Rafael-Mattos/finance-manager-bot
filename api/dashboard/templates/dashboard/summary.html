@@ -1,20 +1,20 @@
 {% load l10n static %}
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Despesas da casa</title>
+  <title>Finanças da casa</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{% static 'dashboard/summary.css' %}">
   <script src="{% static 'dashboard/theme.js' %}"></script>
-  <script src="{% static 'dashboard/summary.js' %}" defer></script>
+  <script src="{% static 'dashboard/summary.js' %}" type="module"></script>
 </head>
 <body>
 <div class="page">
   <header>
-    <h1>Despesas da casa</h1>
-    <button class="quiet" id="theme" type="button" hidden>Tema escuro</button>
+    <h1>Finanças da casa</h1>
+    <button class="quiet" id="theme" type="button" hidden>Tema claro</button>
     <form method="post" action="{% url 'admin:logout' %}">
       {% csrf_token %}
       <button class="quiet" type="submit">Sair</button>

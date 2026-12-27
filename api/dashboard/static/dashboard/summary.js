@@ -1,15 +1,18 @@
+import {filterUrl, moveThumbs, refreshFilters, syncFilters, watchFilters} from './filters.js';
+
 const COUNT_DURATION = 800;
 const MOVE_DURATION = 600;
+const TYPING_DELAY = 250;
 const EASING = 'cubic-bezier(.22,.9,.28,1)';
-const BAR_PROPERTIES = ['--w', '--h', '--b'];
+const BAR_PROPERTIES = ['--w', '--h', '--h2', '--b'];
 
 const $ = id => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)');
-const darkScheme = matchMedia('(prefers-color-scheme:dark)');
 const tip = $('tip');
 
 let countFrame;
 let pendingRequest;
+let typingTimer;
 let currentColumn = -1;
 
 const formatMoney = value => value.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -29,15 +32,6 @@ function countTotal(from) {
     if (progress < 1) countFrame = requestAnimationFrame(step);
   };
   step(start);
-}
-
-function moveThumb() {
-  const selected = document.querySelector('[name=period]:checked + span');
-  const box = document.querySelector('.periods');
-  const thumb = box.querySelector('.thumb');
-  const left = selected.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft;
-  thumb.style.width = `${selected.offsetWidth}px`;
-  thumb.style.transform = `translateX(${left}px)`;
 }
 
 function snapshot() {
@@ -82,29 +76,39 @@ function showTable(visible) {
   button.setAttribute('aria-pressed', visible);
 }
 
-function replaceContent(page) {
+function replaceFilters(page) {
+  const thumbStyles = [...document.querySelectorAll('.thumb')].map(thumb => thumb.style.cssText);
+  $('filters').replaceWith(page.getElementById('filters'));
+  document.querySelectorAll('.thumb').forEach((thumb, index) => {
+    thumb.style.cssText = thumbStyles[index];
+    thumb.getBoundingClientRect();
+  });
+  refreshFilters();
+}
+
+function replaceContent(page, keepFilters) {
   const focused = document.activeElement?.id;
   const total = Number($('total').dataset.value);
   const tableVisible = !$('chart-table').hidden;
-  const thumbStyle = document.querySelector('.thumb').style.cssText;
   const states = snapshot();
 
   hideTip();
   currentColumn = -1;
-  $('filters').replaceWith(page.getElementById('filters'));
+  if (keepFilters) syncFilters(page);
+  else replaceFilters(page);
   $('summary').replaceWith(page.getElementById('summary'));
 
-  const thumb = document.querySelector('.thumb');
-  thumb.style.cssText = thumbStyle;
-  thumb.getBoundingClientRect();
-  moveThumb();
   showTable(tableVisible);
   animateFrom(states);
   countTotal(total);
-  if (focused) $(focused)?.focus({preventScroll: true});
+  if (focused && document.activeElement?.id !== focused) $(focused)?.focus({preventScroll: true});
 }
 
-async function load(url, {remember = true} = {}) {
+const pushUrl = url => history.pushState(null, '', url);
+const replaceUrl = url => history.replaceState(null, '', url);
+
+async function load(url, {saveUrl = pushUrl, keepFilters = false} = {}) {
+  clearTimeout(typingTimer);
   pendingRequest?.abort();
   const request = pendingRequest = new AbortController();
   $('summary').setAttribute('aria-busy', 'true');
@@ -115,21 +119,14 @@ async function load(url, {remember = true} = {}) {
       location.assign(url);
       return;
     }
-    if (remember) history.pushState(null, '', url);
-    replaceContent(page);
+    saveUrl?.(url);
+    replaceContent(page, keepFilters);
   } catch (error) {
     if (error.name === 'AbortError') return;
     $('summary').removeAttribute('aria-busy');
     $('failure').hidden = false;
     console.error(error);
   }
-}
-
-function filterUrl(form) {
-  const data = new FormData(form);
-  if (data.get('period') !== 'custom') ['start', 'end'].forEach(name => data.delete(name));
-  const filled = [...data].filter(([, value]) => value);
-  return `${form.action}?${new URLSearchParams(filled)}`;
 }
 
 function showTip(value, label, x, y) {
@@ -156,31 +153,27 @@ function markColumn(index) {
     hideTip();
     return;
   }
-  const {left, width, top} = slots[currentColumn].firstElementChild.getBoundingClientRect();
+  const {left, width} = slots[currentColumn].getBoundingClientRect();
+  const bars = [...slots[currentColumn].querySelectorAll('i')];
+  const top = Math.min(...bars.map(bar => bar.getBoundingClientRect().top));
   const {tipValue, tipLabel} = slots[currentColumn].dataset;
   showTip(tipValue, tipLabel, left + width / 2, top);
 }
 
 function isDark() {
-  return (document.documentElement.dataset.theme || (darkScheme.matches ? 'dark' : 'light')) === 'dark';
+  return document.documentElement.dataset.theme === 'dark';
 }
 
 function updateThemeLabel() {
   $('theme').textContent = isDark() ? 'Tema claro' : 'Tema escuro';
 }
 
-document.addEventListener('change', event => {
-  const form = event.target.closest('#filters');
-  if (!form || !form.checkValidity()) return;
-  if (event.target.name === 'category') form.elements.description.value = '';
-  moveThumb();
-  load(filterUrl(form));
-});
-
-document.addEventListener('submit', event => {
-  if (event.target.id !== 'filters') return;
-  event.preventDefault();
-  load(filterUrl(event.target));
+watchFilters({
+  onChange: form => load(filterUrl(form), {keepFilters: true}),
+  onTyping: form => {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => load(filterUrl(form), {keepFilters: true, saveUrl: replaceUrl}), TYPING_DELAY);
+  },
 });
 
 document.addEventListener('click', event => {
@@ -229,16 +222,15 @@ document.addEventListener('keydown', event => {
 $('theme').addEventListener('click', () => {
   const theme = isDark() ? 'light' : 'dark';
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem('theme', theme);
+  localStorage.setItem('summary-theme', theme);
   updateThemeLabel();
 });
 
-darkScheme.addEventListener('change', updateThemeLabel);
-addEventListener('popstate', () => load(location.href, {remember: false}));
-addEventListener('resize', moveThumb);
+addEventListener('popstate', () => load(location.href, {saveUrl: null}));
+addEventListener('resize', moveThumbs);
 
 $('theme').hidden = false;
 updateThemeLabel();
 showTable(false);
-moveThumb();
+refreshFilters();
 countTotal(0);

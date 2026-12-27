@@ -1,8 +1,10 @@
+{% load money %}
 <section class="card">
   <div class="card-head">
     <div>
-      <h2>Evolução dos gastos</h2>
-      <p class="sub">Total por {{ evolution.grain.unit }}{% if form.selected_category %} em {{ form.selected_category.name }}{% endif %}</p>
+      <h2>{{ summary.mode.evolution_title }}</h2>
+      <p class="sub">Total por {{ evolution.grain.unit }}{% if form.selection.category %} em {{ form.selection.category.name }}{% endif %}</p>
+      {% if summary.mode.is_balance %}<div class="legend"><span class="tone-income">Receitas</span><span class="tone-none">Despesas</span></div>{% endif %}
     </div>
     <button class="quiet" id="as-table" type="button" aria-pressed="false" hidden>Ver tabela</button>
   </div>
@@ -12,25 +14,34 @@
         {% for tick in evolution.ticks %}<div class="tick" style="--b:{{ tick.position }}"><span>{{ tick.amount|floatformat:'-2g' }}</span></div>{% endfor %}
       </div>
       {% with count=evolution.columns|length %}
-        <div class="columns tone-{{ summary.color|default_if_none:'none' }}{% if count > 16 %} many{% endif %}" id="columns">
+        <div class="columns tone-{{ summary.tone }}{% if count > 16 %} many{% endif %}{% if summary.mode.is_balance %} two{% endif %}" id="columns">
           {% for column in evolution.columns %}
-            <div class="slot" data-key="column-{{ count }}-{{ forloop.counter0 }}" style="--i:{{ forloop.counter0 }};--h:{{ column.height }}" data-tip-value="R$ {{ column.amount|floatformat:'2g' }}" data-tip-label="{{ column.label }}">
-              <i></i><em class="{% if column.on_wide %}wide{% endif %}{% if column.on_narrow %} narrow{% endif %}">{{ column.tick }}</em>
-            </div>
+            {% with first=column.bars|first last=column.bars|last %}
+              <div class="slot" data-key="column-{{ count }}-{{ forloop.counter0 }}" style="--i:{{ forloop.counter0 }};--h:{{ last.height }};--h2:{{ first.height }}"{% if summary.mode.is_balance %} data-tip-value="{{ column.difference|signed_money }}" data-tip-label="{{ column.label }}&#10;Receitas: {{ first.amount|money }}&#10;Despesas: {{ last.amount|money }}"{% else %} data-tip-value="{{ last.amount|money }}" data-tip-label="{{ column.label }}"{% endif %}>
+                {% if summary.mode.is_balance %}<i class="income"></i>{% endif %}<i></i><em class="{% if column.on_wide %}wide{% endif %}{% if column.on_narrow %} narrow{% endif %}">{{ column.tick }}</em>
+              </div>
+            {% endwith %}
           {% endfor %}
         </div>
       {% endwith %}
-      <div class="mean" data-key="mean" style="--b:{{ evolution.mean_position }}"><span>Média por {{ evolution.grain.unit }}: R$ {{ evolution.mean|floatformat:'2g' }}</span></div>
+      {% if not summary.mode.is_balance %}<div class="mean" data-key="mean" style="--b:{{ evolution.mean_position }}"><span>Média por {{ evolution.grain.unit }}: {{ evolution.mean|money }}</span></div>{% endif %}
     </div>
     <div class="under"></div>
   </div>
   <div class="scroll" id="chart-table" hidden>
     <table>
-      <thead><tr><th scope="col">{{ evolution.grain.unit|capfirst }}</th><th scope="col">Total</th></tr></thead>
-      <tbody>
-        {% for column in evolution.columns %}<tr><td>{{ column.label|capfirst }}</td><td>R$ {{ column.amount|floatformat:'2g' }}</td></tr>{% endfor %}
-        <tr><td>Média</td><td>R$ {{ evolution.mean|floatformat:'2g' }}</td></tr>
-      </tbody>
+      {% if summary.mode.is_balance %}
+        <thead><tr><th scope="col">{{ evolution.grain.unit|capfirst }}</th><th scope="col">Receitas</th><th scope="col">Despesas</th><th scope="col">Saldo</th></tr></thead>
+        <tbody>
+          {% for column in evolution.columns %}<tr><td>{{ column.label|capfirst }}</td>{% for bar in column.bars %}<td>{{ bar.amount|money }}</td>{% endfor %}<td>{{ column.difference|signed_money }}</td></tr>{% endfor %}
+        </tbody>
+      {% else %}
+        <thead><tr><th scope="col">{{ evolution.grain.unit|capfirst }}</th><th scope="col">Total</th></tr></thead>
+        <tbody>
+          {% for column in evolution.columns %}<tr><td>{{ column.label|capfirst }}</td><td>{{ column.bars.0.amount|money }}</td></tr>{% endfor %}
+          <tr><td>Média</td><td>{{ evolution.mean|money }}</td></tr>
+        </tbody>
+      {% endif %}
     </table>
   </div>
 </section>

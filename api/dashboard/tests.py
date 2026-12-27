@@ -11,9 +11,11 @@ from django.utils import timezone
 from transactions.models import Category, Description, Transaction
 
 from dashboard.evolution import Evolution, nice_step
-from dashboard.forms import PAGE_SIZE
+from dashboard.forms import AMOUNT_STOPS, PAGE_SIZE
+from dashboard.modes import BALANCE_MODE, EXPENSE, INCOME, TYPE_MODES
 from dashboard.periods import PRESETS, PeriodChoices, current_month, custom_period, last_month
 from dashboard.summary import COLOR_COUNT, OTHER_COLOR, category_colors
+from dashboard.templatetags.money import money, signed_money, signed_number
 
 CUSTOM_JULY = {'period': 'custom', 'start': '2025-07-01', 'end': '2025-07-31'}
 
@@ -42,7 +44,7 @@ class PeriodTests(SimpleTestCase):
 
 class EvolutionTests(SimpleTestCase):
     def build(self, start, end, totals=None):
-        return Evolution(totals or {}, custom_period(start, end))
+        return Evolution([totals or {}], custom_period(start, end))
 
     def test_grain_follows_the_length(self):
         for end, unit, columns in (
@@ -58,7 +60,7 @@ class EvolutionTests(SimpleTestCase):
     def test_partial_months_keep_every_expense(self):
         totals = {date(2025, 1, 15): Decimal(10), date(2025, 1, 31): Decimal(5), date(2025, 6, 10): Decimal(1)}
         columns = self.build(date(2025, 1, 15), date(2025, 6, 10), totals).columns
-        self.assertEqual([column.amount for column in columns], [15, 0, 0, 0, 0, 1])
+        self.assertEqual([column.bars[0].amount for column in columns], [15, 0, 0, 0, 0, 1])
 
     def test_axis_is_never_lower_than_the_highest_column(self):
         for value, expected in (('0', 1), ('3', 1), ('9.99', '2.5'), ('2221.32', 1000), ('99999999.99', 25000000)):
@@ -66,8 +68,23 @@ class EvolutionTests(SimpleTestCase):
                 self.assertEqual(nice_step(Decimal(value)), Decimal(expected))
         evolution = self.build(date(2025, 1, 1), date(2025, 1, 2), {date(2025, 1, 1): Decimal('2221.32')})
         self.assertEqual(evolution.ticks[-1].amount, 3000)
-        self.assertEqual(evolution.columns[0].height, '74.04%')
+        self.assertEqual(evolution.columns[0].bars[0].height, '74.04%')
         self.assertEqual(evolution.columns[0].label, 'quarta-feira, 1 de janeiro')
+
+    def test_series_share_the_same_axis(self):
+        day = date(2025, 1, 1)
+        evolution = Evolution([{day: Decimal(4000)}, {day: Decimal(1000)}], custom_period(day, day))
+        column = evolution.columns[0]
+        self.assertEqual([bar.height for bar in column.bars], ['100.00%', '25.00%'])
+        self.assertEqual(column.difference, 3000)
+
+
+class MoneyFilterTests(SimpleTestCase):
+    def test_formats(self):
+        self.assertEqual(money(Decimal('1234.5')), 'R$ 1.234,50')
+        self.assertEqual(signed_money(Decimal('-1234.5')), '− R$ 1.234,50')
+        self.assertEqual(signed_money(Decimal(10)), '+ R$ 10,00')
+        self.assertEqual(signed_number(Decimal('-3.14'), 1), '−3,1')
 
 
 class SummaryViewTests(TestCase):
@@ -119,32 +136,118 @@ class SummaryViewTests(TestCase):
         self.assertIn('no-store', response['Cache-Control'])
         self.assertIn("default-src 'self'", response['Content-Security-Policy'])
 
-    def test_totals_ignore_income_and_other_months(self):
+    @staticmethod
+    def split_of(summary):
+        return [(item.group.name, item.group.amount) for section in summary.split for item in section.items]
+
+    def total_of(self, **params):
+        return self.get(**CUSTOM_JULY, **params).context['summary'].balance
+
+    def test_balance_shows_income_and_expenses(self):
         response = self.get(**CUSTOM_JULY)
         summary = response.context['summary']
-        self.assertEqual(summary.total, Decimal('1234.56'))
-        self.assertEqual(summary.previous_total, Decimal('100.00'))
-        self.assertEqual((summary.recurring, summary.recurring_share), (1000, 81))
-        self.assertEqual(sum(column.amount for column in summary.evolution.columns), summary.total)
-        self.assertEqual([(item.name, item.amount) for item in summary.split], [
-            ('Moradia', 1000), ('Alimentação', Decimal('234.56')),
+        self.assertIs(summary.mode, BALANCE_MODE)
+        self.assertEqual((summary.income, summary.expense), (9000, Decimal('1234.56')))
+        self.assertEqual(summary.balance, Decimal('7765.44'))
+        self.assertEqual(sum(column.difference for column in summary.evolution.columns), summary.balance)
+        self.assertEqual(summary.spent_share, 14)
+        self.assertEqual(self.split_of(summary), [
+            ('Renda', 9000), ('Moradia', 1000), ('Alimentação', Decimal('234.56')),
         ])
+        self.assertEqual([(item.name, item.is_good) for item in summary.changes], [
+            ('Renda', True), ('Moradia', False), ('Alimentação', False),
+        ])
+        self.assertContains(response, 'Sobrou no período de 01/07/2025 a 31/07/2025')
+        self.assertContains(response, 'As despesas consumiram 14% das receitas.')
+        self.assertContains(response, '+ R$ 9.000,00')
+        self.assertContains(response, '− R$ 1.000,00')
+
+    def test_negative_balance(self):
+        response = self.get(period='custom', start='2025-06-01', end='2025-06-30')
+        self.assertEqual(response.context['summary'].balance, -100)
+        self.assertContains(response, 'Faltou no período')
+        self.assertContains(response, '<small>− R$</small>')
+
+    def test_expenses_ignore_income_and_other_months(self):
+        response = self.get(**CUSTOM_JULY, type=EXPENSE)
+        summary = response.context['summary']
+        self.assertEqual(summary.total, Decimal('1234.56'))
+        self.assertEqual(summary.difference, Decimal('1134.56'))
+        self.assertFalse(summary.improved)
+        self.assertEqual((summary.recurring, summary.recurring_share), (1000, 81))
+        self.assertEqual(sum(column.bars[0].amount for column in summary.evolution.columns), summary.total)
+        self.assertEqual(self.split_of(summary), [('Moradia', 1000), ('Alimentação', Decimal('234.56'))])
         self.assertEqual([(item.name, item.difference) for item in summary.changes], [
             ('Moradia', 1000), ('Alimentação', Decimal('134.56')),
         ])
         self.assertContains(response, '1.234,56')
         self.assertNotContains(response, 'Salário')
 
+    def test_income_only(self):
+        response = self.get(**CUSTOM_JULY, type=INCOME)
+        self.assertEqual(response.context['summary'].total, 9000)
+        self.assertContains(response, 'Recebido de')
+        self.assertContains(response, 'Maior receita')
+        self.assertNotContains(response, 'Aluguel')
+
+    def test_without_income_shows_expenses(self):
+        Transaction.objects.filter(category=self.income).delete()
+        self.assertIs(self.get().context['summary'].mode, TYPE_MODES[EXPENSE])
+
     def test_category_filter_shows_descriptions(self):
         response = self.get(**CUSTOM_JULY, category=self.food.id)
         summary = response.context['summary']
-        self.assertEqual([item.name for item in summary.split], ['Mercado'])
-        self.assertEqual(summary.color, category_colors()[self.food.id])
+        self.assertEqual([name for name, _ in self.split_of(summary)], ['Mercado'])
+        self.assertEqual(summary.tone, category_colors()[self.food.id])
+        self.assertIs(summary.mode, TYPE_MODES[EXPENSE])
         self.assertNotContains(response, 'Aluguel')
 
-    def test_description_of_another_category_is_ignored(self):
-        summary = self.get(**CUSTOM_JULY, category=self.food.id, description=self.rent.id).context['summary']
-        self.assertEqual(summary.total, Decimal('234.56'))
+    def test_many_categories_and_descriptions(self):
+        response = self.get(**CUSTOM_JULY, category=[self.income.id, self.food.id])
+        summary = response.context['summary']
+        self.assertEqual([name for name, _ in self.split_of(summary)], ['Renda', 'Alimentação'])
+        self.assertContains(response, '2 categorias')
+        self.assertContains(response, 'Saldo dos lançamentos filtrados')
+        summary = self.get(**CUSTOM_JULY, description=[self.rent.id, self.market.id]).context['summary']
+        self.assertEqual([name for name, _ in self.split_of(summary)], ['Aluguel', 'Mercado'])
+
+    def test_choices_outside_the_other_filters_are_ignored(self):
+        self.assertEqual(self.total_of(category=self.food.id, description=self.rent.id), Decimal('234.56'))
+        self.assertEqual(self.total_of(type=INCOME, category=self.food.id), 9000)
+
+    def test_back_link_restores_the_previous_categories(self):
+        chosen = [self.income.id, self.food.id]
+        response = self.get(**CUSTOM_JULY, category=chosen)
+        self.assertContains(response, f'origin={self.food.id}&amp;origin={self.income.id}')
+        response = self.get(**CUSTOM_JULY, category=self.food.id, origin=chosen)
+        self.assertContains(response, f'category={self.income.id}&amp;category={self.food.id}')
+
+    def test_search_ignores_case_and_accents(self):
+        self.add(self.rent, '10.00', 2025, 7, 6, obs='Multa de atraso')
+        for text, expected in (
+            ('alimentacao', '234.56'), ('SALÁRIO', '9000'), ('renda salario', '9000'), ('aluguel multa', '10'),
+            ('salario mercado', '0'), ('100%', '0'), ("' OR 1=1 --", '0'),
+        ):
+            with self.subTest(text):
+                self.assertEqual(self.total_of(search=text), Decimal(expected))
+
+    def test_search_text_is_escaped(self):
+        self.assertNotContains(self.get(search='"><script>x</script>'), '<script>x')
+
+    def test_amount_limits_are_inclusive(self):
+        low, high = AMOUNT_STOPS.index(1000), AMOUNT_STOPS.index(5000)
+        self.assertEqual(self.total_of(low=low, high=high), -1000)
+        self.assertEqual(self.total_of(low=high), 9000)
+        self.assertEqual(self.total_of(high=low), Decimal('-1234.56'))
+
+    def test_reset_is_available_only_with_filters(self):
+        self.assertContains(self.get(), 'aria-disabled="true"')
+        for params in ({'type': EXPENSE}, {'search': 'x'}, {'low': 1}, {'category': self.food.id}, {'period': '3'}):
+            with self.subTest(params):
+                self.assertNotContains(self.get(**params), 'aria-disabled')
+
+    def test_dark_theme_is_the_default(self):
+        self.assertContains(self.get(), 'data-theme="dark"')
 
     def test_date_fields_are_always_filled(self):
         response = self.get(**CUSTOM_JULY)
@@ -159,7 +262,8 @@ class SummaryViewTests(TestCase):
 
     def test_invalid_filters_show_a_notice(self):
         for params in (
-            {'period': 'x'}, {'period': 'custom'}, {'category': 'abc'}, {'category': self.income.id},
+            {'period': 'x'}, {'period': 'custom'}, {'category': 'abc'}, {'category': '999'},
+            {'type': 'x'}, {'low': '99'}, {'low': '5', 'high': '5'}, {'search': 'x' * 101},
             {'description': '999'}, {'shown': '-1'}, {'period': 'custom', 'start': '0001-01-01', 'end': '9999-12-31'},
             {'period': 'custom', 'start': '2000-01-01', 'end': '2099-01-01'},
         ):
@@ -178,13 +282,13 @@ class SummaryViewTests(TestCase):
         self.assertEqual(len(response.context['latest']), PAGE_SIZE)
         self.assertContains(response, 'id="more"')
         response = self.get(**CUSTOM_JULY, shown=PAGE_SIZE * 2)
-        self.assertEqual(len(response.context['latest']), PAGE_SIZE + 2)
+        self.assertEqual(len(response.context['latest']), PAGE_SIZE + 3)
         self.assertNotContains(response, 'id="more"')
 
     def test_query_count_does_not_grow(self):
         with CaptureQueriesContext(connection) as before:
             self.get(**CUSTOM_JULY)
-        for _ in range(PAGE_SIZE - 2):
+        for _ in range(PAGE_SIZE - 3):
             self.add(self.market, '1.00', 2025, 7, 10)
         with self.assertNumQueries(len(before)):
             self.get(**CUSTOM_JULY)
@@ -192,15 +296,18 @@ class SummaryViewTests(TestCase):
     def test_extra_categories_are_neutral(self):
         for index in range(COLOR_COUNT):
             Category.objects.create(name=f'Extra {index}', type='e')
-        colors = list(category_colors().values())
+        expenses = Category.objects.filter(type='e').order_by('id')
+        by_category = category_colors()
+        colors = [by_category[category.id] for category in expenses]
         self.assertEqual(colors[:COLOR_COUNT], list(range(1, COLOR_COUNT + 1)))
         self.assertEqual(set(colors[COLOR_COUNT:]), {OTHER_COLOR})
+        self.assertEqual(by_category[self.income.id], 'income')
 
     def test_empty_database(self):
         Transaction.objects.all().delete()
         self.assertContains(self.get(), 'Nenhum lançamento')
 
     def test_static_files_are_served_without_debug(self):
-        for path in ('dashboard/summary.css', 'dashboard/summary.js', 'dashboard/theme.js', 'admin/css/base.css'):
+        for path in ('dashboard/summary.css', 'dashboard/summary.js', 'dashboard/filters.js', 'admin/css/base.css'):
             with self.subTest(path):
                 self.assertEqual(self.client.get(f'/static/{path}').status_code, 200)

@@ -1,30 +1,22 @@
-{% load l10n %}
+{% load l10n money %}
 <section class="headline">
   <div>
-    <p class="sub">Gastos de {{ summary.period.start|date:'d/m/Y' }} a {{ summary.period.end|date:'d/m/Y' }}</p>
-    <p class="total"><small>R$</small><span id="total" data-value="{{ summary.total|unlocalize }}">{{ summary.total|floatformat:'2g' }}</span></p>
+    <p class="sub">{{ summary.heading }} de {{ summary.period.start|date:'d/m/Y' }} a {{ summary.period.end|date:'d/m/Y' }}</p>
+    <p class="total"><small>{% if summary.balance < 0 %}− {% endif %}R$</small><span id="total" data-value="{{ summary.total|unlocalize }}">{{ summary.total|floatformat:'2g' }}</span></p>
     <p class="delta">
-      {% if not summary.previous_total %}
-        Não há gastos no período anterior para comparar.
+      {% if not summary.has_previous %}
+        Não há lançamentos no período anterior para comparar.
       {% elif not summary.difference %}
-        O mesmo valor gasto {{ summary.period.comparison }}.
+        O mesmo valor {{ summary.period.comparison }}.
       {% else %}
-        <i class="arrow {% if summary.difference > 0 %}up{% else %}down{% endif %}"></i><b>R$ {{ summary.distance|floatformat:'2g' }} {% if summary.difference > 0 %}a mais{% else %}a menos{% endif %}</b>
-        ({{ summary.distance_percent|floatformat:'1g' }}%) que {{ summary.period.comparison }}.
+        <i class="arrow {% if summary.difference > 0 %}up{% else %}down{% endif %} {% if summary.improved %}good{% else %}bad{% endif %}"></i><b>{{ summary.distance|money }} {% if summary.difference > 0 %}a mais{% else %}a menos{% endif %}</b>
+        {% if summary.distance_percent is not None %}({{ summary.distance_percent|floatformat:'1g' }}%) {% endif %}que {{ summary.period.comparison }}.
       {% endif %}
     </p>
+    {% if summary.shows_spent %}
+      <div class="spent" data-key="spent" style="--w:{{ summary.spent_width }}"><i></i></div>
+      <p class="sub">As despesas consumiram {{ summary.spent_share }}% das receitas.</p>
+    {% endif %}
   </div>
-  <dl class="facts">
-    <div><dt>Média por dia</dt><dd>R$ {{ summary.daily_mean|floatformat:'2g' }}</dd></div>
-    <div>
-      <dt>Maior gasto</dt>
-      <dd>
-        {% if summary.biggest %}R$ {{ summary.biggest.amount|floatformat:'2g' }}<small>{{ summary.biggest.description.name }}, {{ summary.biggest.date|date:'d/m/Y' }}</small>{% else %}–{% endif %}
-      </dd>
-    </div>
-    <div>
-      <dt>Recorrentes</dt>
-      <dd>R$ {{ summary.recurring|floatformat:'2g' }}{% if summary.total %}<small>{{ summary.recurring_share }}% do total</small>{% endif %}</dd>
-    </div>
-  </dl>
+  <dl class="facts">{% include summary.mode.facts_template %}</dl>
 </section>

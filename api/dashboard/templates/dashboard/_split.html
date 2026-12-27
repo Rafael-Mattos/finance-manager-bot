@@ -1,24 +1,32 @@
+{% load money %}
 <section class="card">
-  <div class="card-head">
-    <div>
-      <h2>{% if form.selected_category %}{{ form.selected_category.name }}{% else %}Por categoria{% endif %}</h2>
-      <p class="sub">{% if form.selected_category %}Gastos por descrição{% else %}Toque em uma categoria para ver os detalhes{% endif %}</p>
+  {% with category=form.selection.category %}
+    <div class="card-head">
+      <div>
+        <h2>{% if category %}{{ category.name }}{% elif summary.group_by == 'description' %}Por descrição{% else %}Por categoria{% endif %}</h2>
+        <p class="sub">{% if category %}{{ summary.mode.detail_title }}{% elif summary.group_by == 'description' %}Na cor da categoria de cada uma{% else %}Toque em uma categoria para ver os detalhes{% endif %}</p>
+      </div>
+      {% if category %}<a class="quiet" href="{% querystring category=form.origin_ids origin=None description=None shown=None %}" data-filter>Voltar</a>{% endif %}
     </div>
-    {% if form.selected_category %}<a class="quiet" href="{% querystring category=None description=None shown=None %}" data-filter>Voltar</a>{% endif %}
-  </div>
-  <div class="rows">
-    {% for item in summary.split %}
-      {% if form.selected_category %}
-        <div class="row tone-{{ item.color }}" data-key="split-description-{{ item.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="{{ item.share }}% do total" data-tip-label="{{ item.name }}">
-          <span class="name">{{ item.name }}</span><span class="value">R$ {{ item.amount|floatformat:'2g' }}</span><span class="track"><i></i></span>
-        </div>
-      {% else %}
-        <a class="row tone-{{ item.color }}" data-key="split-category-{{ item.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="{{ item.share }}% do total" data-tip-label="{{ item.name }}" href="{% querystring category=item.id description=None shown=None %}" data-filter>
-          <span class="name">{{ item.name }}</span><span class="value">R$ {{ item.amount|floatformat:'2g' }}</span><span class="track"><i></i></span>
-        </a>
-      {% endif %}
-    {% empty %}
-      <p class="empty">Nenhum gasto com estes filtros.</p>
-    {% endfor %}
-  </div>
+  {% endwith %}
+  {% for section in summary.split %}
+    {% if summary.mode.is_balance %}<p class="group"><span>{{ section.title }}</span><span>{{ section.total|money }}</span></p>{% endif %}
+    <div class="rows">
+      {% for item in section.items %}
+        {% with group=item.group %}
+          {% if summary.group_by == 'description' %}
+            <div class="row tone-{{ group.color }}" data-key="split-description-{{ group.type }}-{{ group.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="{{ item.share }}% {{ section.share_label }}" data-tip-label="{{ group.name }}">
+              <span class="name">{{ group.name }}</span><span class="value">{{ group.amount|money }}</span><span class="track"><i></i></span>
+            </div>
+          {% else %}
+            <a class="row tone-{{ group.color }}" data-key="split-category-{{ group.id }}" style="--i:{{ forloop.counter0 }};--w:{{ item.width }}" data-tip-value="{{ item.share }}% {{ section.share_label }}" data-tip-label="{{ group.name }}" href="{% querystring category=group.id origin=form.category_ids description=None shown=None %}" data-filter>
+              <span class="name">{{ group.name }}</span><span class="value">{{ group.amount|money }}</span><span class="track"><i></i></span>
+            </a>
+          {% endif %}
+        {% endwith %}
+      {% endfor %}
+    </div>
+  {% empty %}
+    <p class="empty">Nenhum lançamento com estes filtros.</p>
+  {% endfor %}
 </section>

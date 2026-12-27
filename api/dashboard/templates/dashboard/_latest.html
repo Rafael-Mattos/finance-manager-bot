@@ -1,3 +1,4 @@
+{% load money %}
 <section class="card">
   <div class="card-head">
     <div>
@@ -10,14 +11,14 @@
       <table>
         <thead><tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col">Valor</th></tr></thead>
         <tbody>
-          {% for expense, color in latest %}
-            <tr data-key="expense-{{ expense.id }}">
-              <td>{{ expense.date|date:'d/m/Y' }}</td>
+          {% for transaction, color, amount in latest %}
+            <tr data-key="transaction-{{ transaction.id }}">
+              <td>{{ transaction.date|date:'d/m/Y' }}</td>
               <td>
-                {{ expense.description.name }}{% if expense.obs %} <span class="sub">{{ expense.obs }}</span>{% endif %}
-                <small><i class="dot tone-{{ color }}"></i>{{ expense.category.name }}{% if expense.recurrence_id %} · recorrente{% endif %}</small>
+                {{ transaction.description.name }}{% if transaction.obs %} <span class="sub">{{ transaction.obs }}</span>{% endif %}
+                <small><i class="dot tone-{{ color }}"></i>{{ transaction.category.name }}{% if transaction.recurrence_id %} · recorrente{% endif %}</small>
               </td>
-              <td>R$ {{ expense.amount|floatformat:'2g' }}</td>
+              <td>{% if summary.mode.is_balance %}{{ amount|signed_money }}{% else %}{{ amount|money }}{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>

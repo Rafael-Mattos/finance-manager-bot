@@ -4,7 +4,7 @@ from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
 
 from dashboard.forms import PAGE_SIZE, SummaryFilterForm
-from dashboard.summary import ExpenseSummary
+from dashboard.summary import FinanceSummary
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -13,13 +13,13 @@ CONTENT_SECURITY_POLICY = (
 
 
 @method_decorator(never_cache, name='dispatch')
-class ExpenseSummaryView(PermissionRequiredMixin, TemplateView):
+class FinanceSummaryView(PermissionRequiredMixin, TemplateView):
     permission_required = 'transactions.view_transaction'
     template_name = 'dashboard/summary.html'
 
     def get_context_data(self, **kwargs):
         form = SummaryFilterForm(self.request.GET)
-        summary = ExpenseSummary(form.interval, form.selected_category, form.selected_description)
+        summary = FinanceSummary(form.interval, form.selection)
         return super().get_context_data(
             form=form,
             summary=summary,

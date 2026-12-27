@@ -43,13 +43,22 @@ GRAINS = (
 
 
 @dataclass(frozen=True)
+class Bar:
+    amount: Decimal
+    height: str
+
+
+@dataclass(frozen=True)
 class Column:
     label: str
     tick: str
-    amount: Decimal
-    height: str
+    bars: list[Bar]
     on_wide: bool
     on_narrow: bool
+
+    @property
+    def difference(self):
+        return self.bars[0].amount - self.bars[-1].amount
 
 
 @dataclass(frozen=True)
@@ -69,19 +78,19 @@ def nice_step(maximum):
 
 
 class Evolution:
-    """Gasto ao longo do período, agrupado em colunas de dia, semana, mês ou ano."""
+    """Uma ou mais séries ao longo do período, agrupadas em colunas de dia, semana, mês ou ano."""
 
-    def __init__(self, daily_totals, period):
+    def __init__(self, series, period):
         self.grain = next(g for g in GRAINS if g.max_days is None or period.days <= g.max_days)
         intervals = self._intervals(period)
-        amounts = self._amounts(daily_totals, intervals)
-        maximum = max(amounts)
+        amounts = [self._amounts(daily_totals, intervals) for daily_totals in series]
+        maximum = max(max(values) for values in amounts)
         step = nice_step(maximum)
         steps = max(int((maximum / step).to_integral_value(ROUND_CEILING)), 1)
         self._top = step * steps
         self.ticks = [AxisTick(step * i, css_percent(i, steps)) for i in range(steps + 1)]
-        self.columns = self._columns(intervals, amounts)
-        self.mean = sum(amounts) / len(amounts)
+        self.columns = self._columns(intervals, zip(*amounts))
+        self.mean = sum(amounts[0]) / len(intervals)
         self.mean_position = css_percent(self.mean, self._top)
 
     def _intervals(self, period):
@@ -108,10 +117,9 @@ class Evolution:
             Column(
                 label=self.grain.label(start, end),
                 tick=date_format(start, self.grain.tick_format).lower(),
-                amount=amount,
-                height=css_percent(amount, self._top),
+                bars=[Bar(amount, css_percent(amount, self._top)) for amount in values],
                 on_wide=index % every_wide == 0,
                 on_narrow=index % every_narrow == 0,
             )
-            for index, ((start, end), amount) in enumerate(zip(intervals, amounts))
+            for index, ((start, end), values) in enumerate(zip(intervals, amounts))
         ]

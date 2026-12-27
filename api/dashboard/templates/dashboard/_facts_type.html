@@ -1,0 +1,12 @@
+{% load money %}
+<div><dt>Média por dia</dt><dd>{{ summary.daily_mean|money }}</dd></div>
+<div>
+  <dt>{{ summary.mode.biggest_label }}</dt>
+  <dd>
+    {% if summary.biggest %}{{ summary.biggest.amount|money }}<small>{{ summary.biggest.description.name }}, {{ summary.biggest.date|date:'d/m/Y' }}</small>{% else %}–{% endif %}
+  </dd>
+</div>
+<div>
+  <dt>Recorrentes</dt>
+  <dd>{{ summary.recurring|money }}{% if summary.total %}<small>{{ summary.recurring_share }}% do total</small>{% endif %}</dd>
+</div>

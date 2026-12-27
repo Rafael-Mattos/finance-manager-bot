@@ -1,7 +1,7 @@
 from django.urls import path
 
-from dashboard.views import ExpenseSummaryView
+from dashboard.views import FinanceSummaryView
 
 urlpatterns = [
-    path('', ExpenseSummaryView.as_view(), name='expense_summary'),
+    path('', FinanceSummaryView.as_view(), name='finance_summary'),
 ]

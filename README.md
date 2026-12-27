@@ -1,8 +1,8 @@
 # finance-manager-bot
 
-Controle financeiro doméstico pelo Telegram. Os moradores da casa enviam um valor ao bot, escolhem a descrição e o lançamento é gravado em uma API própria. Um resumo no navegador mostra para onde o dinheiro foi.
+Controle financeiro doméstico pelo Telegram. Os moradores da casa enviam um valor ao bot, escolhem a descrição e o lançamento é gravado em uma API própria. Um resumo no navegador mostra quanto entrou, quanto saiu e quanto sobrou.
 
-![Resumo das despesas do mês, com evolução diária, gastos por categoria e comparação com o mês anterior](docs/images/resumo.png)
+![Resumo do mês, com saldo, receitas e despesas por dia, totais por categoria e comparação com o mês anterior](docs/images/resumo.png)
 
 *Imagens com dados fictícios.*
 
@@ -13,7 +13,7 @@ Controle financeiro doméstico pelo Telegram. Os moradores da casa enviam um val
 - Consulta de lançamentos por mês, para editar ou excluir.
 - Exclusão de uma parcela e de todas as seguintes.
 - Cadastro de categorias (receita ou despesa) e de descrições.
-- Resumo das despesas no navegador, com gráficos e filtros.
+- Resumo de receitas, despesas e saldo no navegador, com gráficos e filtros.
 - Acesso restrito: usuários autorizados no Telegram e login no navegador.
 
 ## Arquitetura
@@ -27,7 +27,7 @@ Navegador  <-->  api/dashboard (Django templates)  <----------------------------
 |---|---|
 | `api/core` | Configurações, rotas e limite de tentativas de login |
 | `api/transactions` | Categorias, descrições e lançamentos |
-| `api/dashboard` | Resumo das despesas: filtros, cálculos, templates e gráficos |
+| `api/dashboard` | Resumo das finanças: filtros, cálculos, templates e gráficos |
 | `bot/finance_manager_bot.py` | Inicialização do bot e encaminhamento das mensagens |
 | `bot/flows` | Operações do bot: cadastros, novo lançamento, edição e exclusão |
 | `bot/api_requests.py` | Comunicação com a API |
@@ -164,18 +164,31 @@ No `bot/.env`, `DOMAIN` é o endereço da API, como `http://127.0.0.1:8000`.
 
 Enviar um comando, como `/menu`, abandona a pergunta que estiver pendente.
 
-### Resumo das despesas
+### Resumo das finanças
 
 Acesse `http://IP_DO_SERVIDOR:8000/` e entre com o usuário do admin. Outros usuários precisam ter acesso ao admin (membro da equipe) e a permissão de visualizar lançamentos.
 
-- **Filtros:** período (este mês, mês passado, 3 meses, 12 meses ou datas à escolha), categoria e descrição.
-- **Evolução dos gastos:** colunas por dia, semana, mês ou ano, conforme o período, com opção de ver em tabela.
-- **Por categoria:** toque em uma categoria para ver os gastos por descrição.
-- **O que mudou:** diferença em relação ao período anterior equivalente.
+A página mostra:
 
-O resumo considera só as despesas, de todos os usuários da casa. Nos períodos prontos, as parcelas futuras não entram; para vê-las, use **Outro** e escolha as datas.
+- **Saldo:** quanto sobrou ou faltou no período e quanto das receitas as despesas consumiram.
+- **Receitas e despesas:** colunas por dia, semana, mês ou ano, conforme o período, com opção de ver em tabela.
+- **Por categoria:** toque em uma categoria para ver os valores por descrição.
+- **O que mudou:** diferença em relação ao período anterior equivalente. Azul melhora o saldo e vermelho piora.
+- **Lançamentos:** do mais recente ao mais antigo.
 
-![Gastos com alimentação nos últimos 12 meses, no tema escuro](docs/images/resumo-categoria.png)
+E pode ser filtrada por:
+
+- **Período:** este mês, mês passado, 3 meses, 12 meses ou datas à escolha.
+- **Tipo:** tudo, só despesas ou só receitas.
+- **Pesquisa:** palavras na categoria, na descrição ou na observação. Nas observações, os acentos precisam ser iguais.
+- **Categorias e descrições:** uma ou várias, com busca dentro de cada lista.
+- **Valor:** mínimo e máximo de cada lançamento.
+
+**Redefinir filtros** volta ao padrão. O tema escuro é o inicial, e a escolha do tema fica salva no navegador.
+
+O resumo considera os lançamentos de todos os usuários da casa. Nos períodos prontos, as parcelas futuras não entram; para vê-las, use **Outro** e escolha as datas.
+
+![Gastos com alimentação nos últimos 12 meses, no tema claro](docs/images/resumo-categoria.png)
 
 <img src="docs/images/resumo-celular.png" alt="Resumo dos últimos 3 meses na tela do celular" width="320">
 

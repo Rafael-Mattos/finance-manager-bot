@@ -1,0 +1,16 @@
+<details class="picker" id="{{ picker.name }}-picker" data-label="{{ picker.label }}" data-plural="{{ picker.plural }}">
+  <summary class="field{% if picker.selected %} set{% endif %}" aria-label="{{ picker.label }}: {{ picker.text }}"><span>{{ picker.text }}</span></summary>
+  <div class="panel">
+    <input class="field" type="search" placeholder="{{ picker.search_label }}" aria-label="{{ picker.search_label }}">
+    <div class="choices">
+      {% for title, items in picker.groups %}
+        <div class="choice-group" role="group" aria-label="{{ title }}">
+          <p>{{ title }}</p>
+          {% for item in items %}<label><input type="checkbox" name="{{ picker.name }}" value="{{ item.id }}"{% if item in picker.selected %} checked{% endif %}><span>{{ item.name }}</span></label>{% endfor %}
+        </div>
+      {% endfor %}
+      <p class="none"{% if picker.groups %} hidden{% endif %}>Nada encontrado.</p>
+    </div>
+    <button class="quiet" type="button" data-uncheck{% if not picker.selected %} disabled{% endif %}>Desmarcar tudo</button>
+  </div>
+</details>

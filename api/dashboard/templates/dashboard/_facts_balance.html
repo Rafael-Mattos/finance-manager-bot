@@ -1,0 +1,10 @@
+{% load money %}
+<div>
+  <dt>Receitas</dt>
+  <dd>{{ summary.income|money }}{% if summary.income_change is not None %}<small>{{ summary.income_change|signed_number:1 }}% em relação ao período anterior</small>{% endif %}</dd>
+</div>
+<div>
+  <dt>Despesas</dt>
+  <dd>{{ summary.expense|money }}{% if summary.expense_change is not None %}<small>{{ summary.expense_change|signed_number:1 }}% em relação ao período anterior</small>{% endif %}</dd>
+</div>
+<div><dt>Despesa média por dia</dt><dd>{{ summary.daily_expense|money }}</dd></div>
