@@ -1,213 +1,138 @@
-from datetime import datetime
-import os
+from urllib.parse import quote
 
-from dotenv import load_dotenv
 import requests
+
+REQUEST_TIMEOUT_SECONDS = 15
+
+
+class ApiError(Exception):
+    """A API recusou a operação. A mensagem pode ser mostrada ao usuário."""
+
+
+class ApiUnavailableError(ApiError):
+    """Não houve resposta da API, então não se sabe se a operação foi concluída."""
 
 
 class ApiRequests:
-    def __init__(self):
-        load_dotenv()
-        self.token = None
-        self.DOMAIN = os.getenv("DOMAIN")
+    def __init__(self, domain, refresh_token):
+        self._base_url = f'{domain.rstrip("/")}/api/v1/'
+        self._refresh_token = refresh_token
+        self._access_token = None
 
-
-    def get_headers(self):
-        TOKEN_REFRESH = os.getenv("REFRESH")
-
-        if not self.token_is_valid():
-            url = f'{self.DOMAIN}/api/v1/token/refresh/'
-            response = requests.post(url, json={'refresh': TOKEN_REFRESH})
-
-            if response.status_code == 200:
-                self.token = response.json().get('access')
-            else:
-                self.token = None
-        
-        HEADERS = {
-            "Authorization": f"Bearer {self.token}"
-        }
-        return HEADERS
-        
-
-    def token_is_valid(self):
-        if self.token is None:
-            return False
-        
+    def _send(self, method, path, **kwargs):
         try:
-            url = f'{self.DOMAIN}/api/v1/token/verify/'
-            response = requests.post(url, json={'token': self.token})
+            return requests.request(
+                method, self._base_url + path, timeout=REQUEST_TIMEOUT_SECONDS, **kwargs
+            )
+        except requests.RequestException as error:
+            raise ApiUnavailableError(
+                'Não consegui falar com a API. Confira se a operação foi concluída antes de repetir.'
+            ) from error
 
-            if response.status_code == 200:
-                return True
-            
-        except:
-            return False
+    def _renew_access_token(self):
+        response = self._send('POST', 'token/refresh/', json={'refresh': self._refresh_token})
+        if not response.ok:
+            raise ApiError('O bot está sem acesso à API. Gere um novo refresh token.')
+        self._access_token = response.json()['access']
 
-        return False
-    
+    def _send_authenticated(self, method, path, **kwargs):
+        headers = {'Authorization': f'Bearer {self._access_token}'}
+        return self._send(method, path, headers=headers, **kwargs)
+
+    def _request(self, method, path, data=None):
+        if self._access_token is None:
+            self._renew_access_token()
+
+        response = self._send_authenticated(method, path, json=data)
+        if response.status_code == requests.codes.unauthorized:
+            self._renew_access_token()
+            response = self._send_authenticated(method, path, json=data)
+
+        if not response.ok:
+            raise ApiError(self._describe_error(response))
+        return response.json() if response.content else None
+
+    @staticmethod
+    def _describe_error(response):
+        generic = f'A API não conseguiu concluir a operação (código {response.status_code}).'
+        if response.status_code >= requests.codes.server_error:
+            return generic
+        try:
+            errors = response.json()
+        except ValueError:
+            return generic
+        if not isinstance(errors, dict):
+            return generic
+
+        messages = []
+        for value in errors.values():
+            messages.extend(value if isinstance(value, list) else [value])
+        return ' '.join(str(message) for message in messages) or generic
 
     def get_all_categories(self):
-        url = f'{self.DOMAIN}/api/v1/categories/'
+        return self._request('GET', 'categories/')
 
-        response = requests.get(url, headers=self.get_headers())
-        return response.json()
+    def get_category(self, category_id):
+        return self._request('GET', f'categories/{category_id}/')
 
+    def insert_category(self, name, category_type):
+        return self._request('POST', 'categories/', {'name': name, 'type': category_type})
 
-    def insert_category(self, category, is_expense: bool):
-        if not isinstance(is_expense, bool):
-            return {'error': 'O valor passado para o parâmetro "is_expense" deve ser do tipo bool.'}
-        
-        url = f'{self.DOMAIN}/api/v1/categories/'
-        info = {
-            'name': category,
-            'type': 'e' if is_expense else 'r'
-        }
+    def patch_category(self, category_id, name):
+        return self._request('PATCH', f'categories/{category_id}/', {'name': name})
 
-        response = requests.post(url, headers=self.get_headers(), json=info)
-        return response.json()
-    
-
-    def patch_category(self, id, category):
-        url = f'{self.DOMAIN}/api/v1/categories/{id}/'
-        info = {
-            'name': category
-        }
-
-        response = requests.patch(url, headers=self.get_headers(), json=info)
-        return response.json()
-    
-
-    def delete_category(self, id):
-        url = f'{self.DOMAIN}/api/v1/categories/{id}/'
-
-        response = requests.delete(url, headers=self.get_headers())
-
-        return response
-
+    def delete_category(self, category_id):
+        self._request('DELETE', f'categories/{category_id}/')
 
     def get_top_descriptions(self):
-        url = f'{self.DOMAIN}/api/v1/transactions/top-descriptions/'
-        response = requests.get(url, headers=self.get_headers())
-        return response.json()
-    
+        return self._request('GET', 'transactions/top-descriptions/')
 
     def get_all_descriptions(self):
-        url = f'{self.DOMAIN}/api/v1/descriptions/'
+        return self._request('GET', 'descriptions/')
 
-        response = requests.get(url, headers=self.get_headers())
-        return response.json()
-    
+    def get_description(self, description_id):
+        return self._request('GET', f'descriptions/{description_id}/')
 
-    def insert_description(self, category_id, description):
-        url = f'{self.DOMAIN}/api/v1/descriptions/'
-        info = {
-            'category': category_id,
-            'name': description
-        }
+    def insert_description(self, category_id, name):
+        return self._request('POST', 'descriptions/', {'category': category_id, 'name': name})
 
-        response = requests.post(url, headers=self.get_headers(), json=info)
-        return response.json()
-    
+    def patch_description(self, description_id, name):
+        return self._request('PATCH', f'descriptions/{description_id}/', {'name': name})
 
-    def patch_description(self, id, description):
-        url = f'{self.DOMAIN}/api/v1/descriptions/{id}/'
-        info = {
-            'name': description
-        }
+    def delete_description(self, description_id):
+        self._request('DELETE', f'descriptions/{description_id}/')
 
-        response = requests.patch(url, headers=self.get_headers(), json=info)
-        return response.json()
-    
+    def get_transaction(self, transaction_id):
+        return self._request('GET', f'transactions/{transaction_id}/')
 
-    def delete_description(self, id):
-        url = f'{self.DOMAIN}/api/v1/descriptions/{id}/'
-        response = requests.delete(url, headers=self.get_headers())
+    def get_transactions(self, start, end, limit, offset, only_recurring=False):
+        """Lista os lançamentos com data em [start, end); espera datetimes com fuso horário."""
+        conditions = [
+            f'ge(date,{quote(start.isoformat())})',
+            f'lt(date,{quote(end.isoformat())})',
+            'ordering(-date)',
+            f'limit={limit}',
+            f'offset={offset}',
+        ]
+        if only_recurring:
+            conditions.append('ne(recurrence_id,null())')
+        return self._request('GET', f'transactions/?{"&".join(conditions)}')
 
-        return response
-    
+    def insert_transaction(self, transaction):
+        return self._request('POST', 'transactions/', transaction)
 
-    def insert_transaction(self, category, description, amount, date=None, obs=None):
-        url = f'{self.DOMAIN}/api/v1/transactions/'
-        info = {
-            'category': category,
-            'description': description,
-            'amount': amount,
-        }
+    def insert_recurring_transaction(self, transaction):
+        return self._request('POST', 'transactions/recurring/', transaction)
 
-        if date:
-            info['date'] = date
-        if obs:
-            info['obs'] = obs
+    def patch_transaction(self, transaction_id, field, value):
+        return self._request('PATCH', f'transactions/{transaction_id}/', {field: value})
 
-        response = requests.post(url, headers=self.get_headers(), json=info)
-        return response.json()
-    
-
-    def get_transaction(self, id):
-        url = f'{self.DOMAIN}/api/v1/transactions/{id}/'
-        response = requests.get(url, headers=self.get_headers())
-        return response.json()
-    
-
-    def get_transaction_by_condition(self, rql_condition):
-        url = f'{self.DOMAIN}/api/v1/transactions/?{rql_condition}'
-        response = requests.get(url, headers=self.get_headers())
-        return response.json()
-    
-
-    def patch_transaction(self, id, key, value):
-        url = f'{self.DOMAIN}/api/v1/transactions/{id}/'
-
-        info = {
-            key: value
-        }
-
-        response = requests.patch(url, headers=self.get_headers(), json=info)
-        return response.json()
-    
-
-    def delete_transaction(self, id):
-        url = f'{self.DOMAIN}/api/v1/transactions/{id}/'
-
-        response = requests.delete(url, headers=self.get_headers())
-        if response.status_code == 204:
-            return {"detail": "Lançamento deletado com sucesso."}
-        return {"error": "Nenhum lançamento encontrado"}
-    
-
-    def insert_recurring_transaction(self, category, description, amount, date=None, obs=None, repeat=None):
-        url = f'{self.DOMAIN}/api/v1/transactions/recurring/'
-        info = {
-            'category': category,
-            'description': description,
-            'amount': amount,
-        }
-
-        if repeat:
-            info['repeat'] = repeat
-
-        if date:
-            info['date'] = date
-        else:
-            info['date'] = datetime.now().date().isoformat()
-
-        if obs:
-            info['obs'] = obs
-
-        response = requests.post(url, headers=self.get_headers(), json=info)
-        return response.json()
-    
+    def delete_transaction(self, transaction_id):
+        self._request('DELETE', f'transactions/{transaction_id}/')
 
     def delete_recurring_transactions(self, reference_id, from_date):
-        url = f'{self.DOMAIN}/api/v1/transactions/delete-from-date/'
-        info = {
-            "original_id": reference_id,
-            "from_date": from_date
-        }
-        response = requests.delete(url, headers=self.get_headers(), json=info)
-        return response.json()
-
-if __name__ == '__main__':
-    teste = ApiRequests()
-    print(teste.get_top_descriptions())
+        return self._request(
+            'DELETE',
+            'transactions/delete-from-date/',
+            {'original_id': reference_id, 'from_date': from_date}
+        )

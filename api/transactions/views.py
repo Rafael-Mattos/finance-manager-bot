@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import datetime, time
+import uuid
 
 from dateutil.relativedelta import relativedelta
 from dj_rql.drf import RQLFilterBackend
-from django.db.models import Count, F, Value
-from django.db.models.functions import Concat
-from django.utils.dateparse import parse_date
+from django.db.models import Count
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -14,33 +15,43 @@ from transactions.filters import (
     DescriptionFilterClass,
     TransactionFilterClass
 )
+from transactions.mixins import ProtectedDestroyMixin
 from transactions.models import (
     Category,
     Description,
     Transaction
 )
+from transactions.pagination import TransactionPagination
 from transactions.serializers import (
+    MAX_RECURRENCES,
     CategoryModelSerializer,
+    DeleteFromDateSerializer,
     DescriptionModelSerializer,
     DescriptionListModelSerializer,
+    RecurringTransactionSerializer,
     TransactionModelSerializer,
     TransactionListModelSerializer
 )
 
+TOP_DESCRIPTIONS_LIMIT = 10
 
-class CategoryModelViewSet(viewsets.ModelViewSet):
+
+def start_of_day(date):
+    return timezone.make_aware(datetime.combine(date, time.min))
+
+
+class CategoryModelViewSet(ProtectedDestroyMixin, viewsets.ModelViewSet):
     queryset = Category.objects.all()
     serializer_class = CategoryModelSerializer
     filter_backends = [RQLFilterBackend]
     rql_filter_class = CategoryFilterClass
 
 
-class DescriptionModelViewSet(viewsets.ModelViewSet):
-    queryset = Description.objects.all()
+class DescriptionModelViewSet(ProtectedDestroyMixin, viewsets.ModelViewSet):
+    queryset = Description.objects.select_related('category')
     serializer_class = DescriptionModelSerializer
     filter_backends = [RQLFilterBackend]
     rql_filter_class = DescriptionFilterClass
-    # permission_classes = [permissions.DjangoModelPermissions]
 
     def get_serializer_class(self):
         if self.action in ('list', 'retrieve'):
@@ -50,27 +61,21 @@ class DescriptionModelViewSet(viewsets.ModelViewSet):
 
 
 class TransactionModelViewSet(viewsets.ModelViewSet):
-    queryset = Transaction.objects.all()
+    queryset = Transaction.objects.select_related('category', 'description')
     serializer_class = TransactionModelSerializer
     filter_backends = [RQLFilterBackend]
     rql_filter_class = TransactionFilterClass
+    pagination_class = TransactionPagination
 
     def perform_create(self, serializer):
-        description = serializer.validated_data.get('description')
-
-        if not description:
-            raise ValidationError({'description': 'Descrição é obrigatória.'})
-
-        category = description.category
-        serializer.save(user=self.request.user, category=category)
-        print(serializer)
+        description = serializer.validated_data['description']
+        serializer.save(user=self.request.user, category=description.category)
 
     def perform_update(self, serializer):
         description = serializer.validated_data.get('description')
 
         if description:
-            category = description.category
-            serializer.save(category=category)
+            serializer.save(category=description.category)
         else:
             serializer.save()
 
@@ -79,14 +84,11 @@ class TransactionModelViewSet(viewsets.ModelViewSet):
             return TransactionListModelSerializer
 
         return TransactionModelSerializer
-    
 
     @action(detail=False, methods=['get'], url_path='top-descriptions')
     def top_descriptions(self, request):
-        user = request.user
-
         result = (
-            Transaction.objects.filter(user=user)
+            Transaction.objects.filter(user=request.user)
             .values(
                 'category__id',
                 'category__name',
@@ -94,88 +96,60 @@ class TransactionModelViewSet(viewsets.ModelViewSet):
                 'description__name',
             )
             .annotate(total=Count('id'))
-            .order_by('-total')[:10]
+            .order_by('-total', 'description__name')[:TOP_DESCRIPTIONS_LIMIT]
         )
 
         return Response(result)
-    
-    
+
     @action(detail=False, methods=['post'], url_path='recurring')
     def create_recurring(self, request):
-        data = request.data.copy()
-        repeat = int(data.pop('repeat', 0))
-        initial_date = data.get('date')
-
-        if not initial_date:
-            return Response({'date': 'Campo obrigatório.'}, status=400)
-
-        if repeat == 0:
-            repeat = 1200
-
-        try:
-            date_obj = datetime.strptime(initial_date, "%Y-%m-%d").date()
-        except ValueError:
-            return Response(
-                {'date': 'Formato de data inválido. Use YYYY-MM-DD.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        serializer = self.get_serializer(data=data)
+        serializer = RecurringTransactionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        validated_data = serializer.validated_data
+        data = serializer.validated_data
+        repeat = data['repeat'] or MAX_RECURRENCES
+        recurrence_id = uuid.uuid4()
 
-        instances = []
-        for i in range(repeat):
-            instance_date = date_obj + relativedelta(months=i)
-            instance = Transaction(
+        try:
+            dates = [start_of_day(data['date'] + relativedelta(months=i)) for i in range(repeat)]
+        except (ValueError, OverflowError):
+            raise ValidationError({'date': 'As repetições ultrapassam a data máxima permitida.'})
+
+        Transaction.objects.bulk_create([
+            Transaction(
                 user=request.user,
-                description=validated_data.get('description'),
-                amount=validated_data.get('amount'),
-                category=validated_data.get('category'),
-                obs=validated_data.get('obs'),
-                date=instance_date,
+                description=data['description'],
+                category=data['description'].category,
+                amount=data['amount'],
+                obs=data.get('obs'),
+                date=date,
+                recurrence_id=recurrence_id,
             )
-            instances.append(instance)
+            for date in dates
+        ])
 
-        Transaction.objects.bulk_create(instances)
-
-        return Response({'detail': f'{repeat} lançamentos criados.'}, status=status.HTTP_201_CREATED)
-    
+        return Response(
+            {'detail': f'{repeat} lançamentos criados.', 'count': repeat, 'recurrence_id': recurrence_id},
+            status=status.HTTP_201_CREATED
+        )
 
     @action(detail=False, methods=['delete'], url_path='delete-from-date')
     def delete_from_date(self, request):
-        from_date_str = request.data.get("from_date")
-        original_id = request.data.get("original_id")
+        serializer = DeleteFromDateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
-        if not from_date_str or not original_id:
-            raise ValidationError({
-                "from_date": "Campo obrigatório.",
-                "original_id": "Campo obrigatório."
-            })
+        original = get_object_or_404(
+            Transaction,
+            id=serializer.validated_data['original_id'],
+            user=request.user
+        )
+        if original.recurrence_id is None:
+            raise ValidationError({'original_id': 'Este lançamento não é recorrente.'})
 
-        from_date = parse_date(from_date_str)
-        if not from_date:
-            raise ValidationError({"from_date": "Data inválida. Use o formato YYYY-MM-DD."})
-
-        try:
-            original = Transaction.objects.get(id=original_id, user=request.user)
-        except Transaction.DoesNotExist:
-            return Response(
-                {"error": "Transação original não encontrada."},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
-        to_delete = Transaction.objects.filter(
+        count, _ = Transaction.objects.filter(
             user=request.user,
-            description=original.description,
-            amount=original.amount,
-            date__gte=from_date
-        )
+            recurrence_id=original.recurrence_id,
+            date__gte=start_of_day(serializer.validated_data['from_date'])
+        ).delete()
 
-        count, _ = to_delete.delete()
-
-        return Response(
-            {"message": f"{count} transações deletadas."},
-            status=status.HTTP_200_OK
-        )
+        return Response({'detail': f'{count} lançamentos excluídos.', 'count': count})
